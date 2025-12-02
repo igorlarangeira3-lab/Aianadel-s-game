@@ -1,0 +1,449 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width,initial-scale=1" />
+<title>Pixel Text Adventure — Aianadel (Prototype)</title>
+<style>
+  :root{--bg:#071021;--panel:#0f1720;--text:#e6eef6;--muted:#9aa6b2;--accent:#7ee7c7;}
+  html,body{height:100%;margin:0;background:linear-gradient(180deg,#041019 0%,#071526 100%);color:var(--text);font-family:Inter,system-ui,Arial;}
+  .app{max-width:1100px;margin:14px auto;padding:12px;display:grid;gap:12px;grid-template-columns: 1fr;}
+  header{display:flex;justify-content:space-between;align-items:center}
+  h1{margin:0;font-size:18px;color:var(--accent)}
+  .game{background:rgba(255,255,255,0.02);border-radius:10px;padding:12px;display:grid;gap:12px}
+  .viewport{height:340px;border-radius:8px;background:#06060b center/cover no-repeat;display:flex;align-items:flex-end;justify-content:center;overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,0.6); image-rendering: pixelated;}
+  .scene-img{width:100%;height:100%;object-fit:cover;}
+  .dialog{background:rgba(0,0,0,0.55);padding:12px;border-radius:8px;width:100%;}
+  .scene-text{font-size:16px;line-height:1.45;margin-bottom:8px}
+  .choices{display:flex;flex-wrap:wrap;gap:8px}
+  .btn{background:#0c1116;border:1px solid rgba(255,255,255,0.03);padding:10px 12px;border-radius:8px;cursor:pointer;min-width:140px;font-weight:700}
+  .btn:active{transform:translateY(1px)}
+  .hud{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  .small{font-size:13px;color:var(--muted)}
+  footer{font-size:12px;color:var(--muted);text-align:center;padding:6px}
+  @media(min-width:900px){.app{grid-template-columns:1fr 320px}.game{grid-column:1}}
+  .players-box{background:rgba(0,0,0,0.35);padding:10px;border-radius:8px;}
+  .hidden{display:none}
+</style>
+</head>
+<body>
+  <div class="app">
+    <div class="game">
+      <header>
+        <div>
+          <h1>PIXEL ADVENTURE — Aianadel (Prototype)</h1>
+          <div class="small">Text + Pixel • Interpretation riddles • Dodge mechanic</div>
+        </div>
+        <div class="small" id="status">Local play</div>
+      </header>
+
+      <div class="viewport" id="viewport">
+        <img id="sceneImage" class="scene-img" src="images/forest.png" alt="scene"/>
+      </div>
+
+      <div class="dialog">
+        <div id="sceneTitle" style="font-weight:800;margin-bottom:6px">The Kingdom of Aianadel</div>
+        <div class="scene-text" id="sceneText">The kingdom of Aianadel once lived in peace... (press Start)</div>
+
+        <div class="choices" id="choices">
+          <button class="btn" id="startBtn">Start Journey</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="players-box">
+      <div style="font-weight:800;margin-bottom:6px">Game Info</div>
+      <div class="small" id="hint">Tips: read the short riddle carefully. Dodge when told.</div>
+      <hr style="opacity:.08"/>
+      <div style="font-weight:700">State</div>
+      <div class="small">Scene: <span id="curScene">start</span></div>
+      <div class="small">Inventory: <span id="inventory">—</span></div>
+      <hr style="opacity:.08"/>
+      <div style="font-weight:700">Controls</div>
+      <div class="small">Click choices to proceed. During battles pick Dodge directions.</div>
+    </div>
+  </div>
+
+  <footer>Prototype • Save this file and open in browser • Images in /images/</footer>
+
+<script>
+/* Scenes data (short interpretation riddles, clear choices)
+   Directions mapping: "left", "right", "ahead", "back" (we use text answers)
+*/
+const scenes = {
+  start: {
+    title: "A Kingdom in Ruins",
+    image: "images/forest.png",
+    text: "The kingdom of Aianadel once lived in peace under Queen Aiany. Darkness came with Rheagor. You are summoned to stop him.",
+    choices: [{text:"Begin the journey", next:"forest1"}]
+  },
+
+  // 1. Forest
+  forest1: {
+    title:"Forest of Elarion",
+    image:"images/forest.png",
+    text:"Mist moves between the trees. A pedestal has a short text carved into it.",
+    choices:[{text:"Read the pedestal", next:"riddle_forest"}]
+  },
+  riddle_forest: {
+    title:"Riddle — Choose a path",
+    image:"images/forest.png",
+    text:"“The lake of fire lies east. Orcs hunt those who go forward. Only the western road reaches the castle.” Which direction leads to the castle?",
+    choices:[
+      {text:"East", next:"forest_fail"},
+      {text:"Ahead", next:"forest_fail"},
+      {text:"West", next:"village1"}
+    ]
+  },
+  forest_fail: {
+    title:"Wrong path",
+    image:"images/forest.png",
+    text:"You chose the wrong road and needed to return. The group regains composure and goes back to the pedestal.",
+    choices:[{text:"Return to the pedestal", next:"riddle_forest"}]
+  },
+
+  // 2. Village of Thamrel
+  village1: {
+    title:"Village of Thamrel",
+    image:"images/village.png",
+    text:"The village is broken. The chief shows a carved stone with a clue.",
+    choices:[{text:"Read the stone", next:"riddle_village"}]
+  },
+  riddle_village: {
+    title:"Riddle — Follow the heat",
+    image:"images/village.png",
+    text:"“The wind of the forest blows cold. The road to the castle warms the traveler's face. Choose the direction that brings heat.” Which way?",
+    choices:[
+      {text:"Left (north)", next:"well_check"},
+      {text:"Right (south)", next:"village_fail"},
+      {text:"Ahead (east)", next:"village_fail"}
+    ]
+  },
+  village_fail: {
+    title:"Wrong choice",
+    image:"images/village.png",
+    text:"You chose a direction that does not match the clue. The villagers warn you and you try again.",
+    choices:[{text:"Try again", next:"riddle_village"}]
+  },
+
+  // 3. Well or Wolves (we map left to well)
+  well_check: {
+    title:"The Well or the Wolves",
+    image:"images/village.png",
+    text:"Your flasks are empty. A sign reads: “The cave of wolves stands on the hot side. The well lies where the cold air flows.” Which path leads to the well?",
+    choices:[
+      {text:"Left (cold)", next:"well_found"},
+      {text:"Right (hot)", next:"wolves_encounter"},
+      {text:"Ahead", next:"wolves_encounter"}
+    ]
+  },
+  well_found: {
+    title:"Water Restored",
+    image:"images/village.png",
+    text:"You find the well, refill your flasks, and continue refreshed.",
+    choices:[{text:"Continue to Vaenmoor", next:"swamp_intro"}]
+  },
+
+  // wolves (if wrong)
+  wolves_encounter: {
+    title:"Wolves Attack",
+    image:"images/village.png",
+    text:"Wolves leap from the hot side. You must dodge. Clue: 'The wolves always jump from the warmer side.' Choose a dodge direction.",
+    choices:[
+      {text:"Dodge Left", next:"wolves_dodge_left"},
+      {text:"Dodge Right", next:"wolves_fail"}
+    ]
+  },
+  wolves_dodge_left: {
+    title:"You dodged",
+    image:"images/village.png",
+    text:"You dodge left and counterattack. The wolves are driven off. You press on.",
+    choices:[{text:"Continue to Vaenmoor", next:"swamp_intro"}]
+  },
+  wolves_fail: {
+    title:"Hit by Wolves",
+    image:"images/village.png",
+    text:"You fail to dodge properly. The group fights hard and recovers, but you lose time. Continue.",
+    choices:[{text:"Continue (weakened)", next:"swamp_intro"}]
+  },
+
+  // 4. Vaenmoor Swamp
+  swamp_intro: {
+    title:"Vaenmoor Swamp",
+    image:"images/swamp.png",
+    text:"Mud and ghostly lights. A carved tree offers a choice: faster but risky, or safe but longer.",
+    choices:[
+      {text:"Go ahead (fast & risky)", next:"swamp_fast"},
+      {text:"Turn back (safe)", next:"swamp_back"}
+    ]
+  },
+  swamp_fast: {
+    title:"Through the Swamp",
+    image:"images/swamp.png",
+    text:"You push through and reach the swamp's end by sunset. You are tired but on schedule.",
+    choices:[{text:"Camp and continue", next:"camp_night"}]
+  },
+  swamp_back: {
+    title:"Back to the Wolves",
+    image:"images/swamp.png",
+    text:"You turn back and face the wolves again. Dodge clue: 'The wolves always jump from the warmer side.'",
+    choices:[
+      {text:"Dodge Left", next:"wolves_dodge_left"},
+      {text:"Dodge Right", next:"wolves_fail"}
+    ]
+  },
+
+  // camp
+  camp_night: {
+    title:"Night Camp",
+    image:"images/swamp.png",
+    text:"You camp safely on a nearby hill. Dawn breaks and you push toward the cliffs.",
+    choices:[{text:"Climb to the Cliffs of Dareth", next:"cliffs_intro"}]
+  },
+
+  // 5. Cliffs of Dareth
+  cliffs_intro: {
+    title:"Cliffs of Dareth",
+    image:"images/cliffs.png",
+    text:"Wind cuts your faces. A broken sign reads: 'Stones fall to the east. The west hides a dead end. Only the center path continues.'",
+    choices:[
+      {text:"Left (east)", next:"cliffs_fail"},
+      {text:"Ahead (center)", next:"cliffs_ok"},
+      {text:"Right (west)", next:"cliffs_fail"}
+    ]
+  },
+  cliffs_fail: {
+    title:"Dangerous Path",
+    image:"images/cliffs.png",
+    text:"The route you chose is unsafe. The group returns and selects the center path.",
+    choices:[{text:"Select center path", next:"cliffs_ok"}]
+  },
+  cliffs_ok: {
+    title:"Safe Passage",
+    image:"images/cliffs.png",
+    text:"You pass the cliffs carefully and move toward the burning plains.",
+    choices:[{text:"Enter the Plains of Cinerath", next:"plains_intro"}]
+  },
+
+  // 6. Plains of Cinerath
+  plains_intro: {
+    title:"Plains of Cinerath",
+    image:"images/plains.png",
+    text:"Heat rises from the ground. A message reads: 'West burns hotter than this place. East leads to a deadly valley. The road ahead brings you closer to the source of destruction.'",
+    choices:[
+      {text:"Go West", next:"plains_fail"},
+      {text:"Go East", next:"plains_fail"},
+      {text:"Go Ahead (north)", next:"gate_intro"}
+    ]
+  },
+  plains_fail: {
+    title:"Deadly Path",
+    image:"images/plains.png",
+    text:"You chose a path that leads to danger. You retreat and take the safe route.",
+    choices:[{text:"Take the safe route", next:"gate_intro"}]
+  },
+
+  // 7. Obsidian Gate
+  gate_intro: {
+    title:"Obsidian Gate",
+    image:"images/gate.png",
+    text:"A black gate stands before you. A gargoyle rouses and speaks: 'Remember your journey. Choose the sequence of directions you followed.'",
+    choices:[{text:"Answer the memory riddle", next:"riddle_gate"}]
+  },
+  riddle_gate: {
+    title:"Riddle — Memory",
+    image:"images/gate.png",
+    text:"Select the full sequence of your journey (Forest, Village, Swamp, Cliffs, Plains). Choose the correct option.",
+    choices:[
+      {text:"Right, Left, Ahead, Ahead, Ahead", next:"gate_correct"},
+      {text:"Right, Right, Ahead, Ahead, Ahead", next:"gate_wrong"},
+      {text:"Left, Left, Ahead, Ahead, Ahead", next:"gate_wrong"}
+    ]
+  },
+  gate_wrong: {
+    title:"Incorrect Sequence",
+    image:"images/gargoyle.png",
+    text:"The gargoyle roars: 'Wrong!' Prepare to fight.",
+    choices:[{text:"Fight the gargoyle", next:"gargoyle_battle"}]
+  },
+  gate_correct: {
+    title:"Gate Opens",
+    image:"images/gate.png",
+    text:"The gargoyle nods: 'You may pass.' The gate opens to the throne approach.",
+    choices:[{text:"Enter the throne approach", next:"throne_approach"}]
+  },
+
+  // Gargoyle battle mini (text dodge)
+  gargoyle_battle: {
+    title:"Gargoyle Battle",
+    image:"images/gargoyle.png",
+    text:"The gargoyle attacks. Read each clue and choose your dodge.",
+    battleQueue:[
+      {clue:"A shadow moves to your right.", correct:"left"},
+      {clue:"A dark shape rises ahead of you.", correct:"back"},
+      {clue:"Its wing cuts through the air from the left.", correct:"right"}
+    ],
+    nextOnWin:"throne_approach",
+    nextOnLose:"throne_approach_fail"
+  },
+  throne_approach_fail: {
+    title:"Weakened but Determined",
+    image:"images/gargoyle.png",
+    text:"You are hurt but the gate lies open. You stagger forward toward the throne room.",
+    choices:[{text:"Press on", next:"throne_approach"}]
+  },
+
+  // throne approach
+  throne_approach: {
+    title:"Throne Approach",
+    image:"images/throne.png",
+    text:"The throne room blazes. Rheagor stands, towering and furious.",
+    choices:[{text:"Confront Rheagor", next:"rheagor_intro"}]
+  },
+
+  // Final boss room
+  rheagor_intro: {
+    title:"Demon King Rheagor",
+    image:"images/throne.png",
+    text:"Rheagor: 'So mortals have come. Show me your strength.' Prepare for the final fight — read each attack clue and dodge.",
+    bossQueue:[
+      {clue:"His shadow grows longer on one side.", rule:"shadow"}, // interpretative
+      {clue:"He disappears in smoke and appears directly ahead.", correct:"back"},
+      {clue:"His claw drags across the ground, tearing everything on your left.", correct:"right"},
+      {clue:"He jumps high and lands exactly where he started.", rule:"rememberStart"}
+    ],
+    nextOnWin:"victory_scene",
+    nextOnLose:"rheagor_defeat"
+  },
+
+  rheagor_defeat: {
+    title:"Defeated",
+    image:"images/throne.png",
+    text:"You fall in battle. The kingdom will mourn. (Prototype end.)",
+    choices:[{text:"Restart", next:"start"}]
+  },
+
+  // victory / queen speech
+  victory_scene: {
+    title:"Victory — Aianadel Restored",
+    image:"images/queen.png",
+    text:`Queen Aiany: "Heroes, today you restored more than my throne — you restored hope.
+Your courage, wisdom, and unity pushed back the darkness that ruled this land.
+
+You solved challenges that many feared to face, and you stood strong even when the path was uncertain.
+Because of you, this kingdom can breathe again.
+
+Thank you.
+Your names will be remembered, not just as warriors, but as the light that brought a new beginning."`,
+    choices:[{text:"Play again", next:"start"}]
+  }
+};
+
+/* Simple engine */
+let state = { sceneId: "start", inventory: [] };
+const sceneTextEl = document.getElementById('sceneText');
+const sceneTitleEl = document.getElementById('sceneTitle');
+const choicesEl = document.getElementById('choices');
+const sceneImg = document.getElementById('sceneImage');
+const curSceneEl = document.getElementById('curScene');
+const invEl = document.getElementById('inventory');
+
+function renderScene(id){
+  const s = scenes[id];
+  state.sceneId = id;
+  curSceneEl.innerText = id;
+  sceneTitleEl.innerText = s.title || "";
+  sceneTextEl.innerText = s.text || "";
+  sceneImg.src = s.image || "images/forest.png";
+  choicesEl.innerHTML = "";
+
+  // Battle queues
+  if(s.battleQueue){
+    // start a small dodge sequence
+    startBattleSequence(s.battleQueue, s.nextOnWin, s.nextOnLose);
+    return;
+  }
+  if(s.bossQueue){
+    startBossSequence(s.bossQueue, s.nextOnWin, s.nextOnLose);
+    return;
+  }
+
+  // normal choices
+  (s.choices||[]).forEach(c=>{
+    const b = document.createElement('button');
+    b.className = "btn";
+    b.innerText = c.text;
+    b.onclick = ()=>{ goTo(c.next); };
+    choicesEl.appendChild(b);
+  });
+}
+
+function goTo(id){
+  renderScene(id);
+}
+
+/* Battle small function */
+function startBattleSequence(queue, onWin, onLose){
+  let idx=0;
+  const q = queue.slice(); // clone
+  choicesEl.innerHTML = "";
+  sceneTextEl.innerText = q[idx].clue;
+  // present dodge buttons (left/right/back/ahead)
+  const opts = ["left","right","back","ahead"];
+  opts.forEach(o=>{
+    const b=document.createElement('button'); b.className="btn"; b.innerText="Dodge "+o;
+    b.onclick = ()=>{
+      const cur=q[idx];
+      const ok = cur.correct === o;
+      if(ok){ idx++; if(idx>=q.length){ renderScene(onWin); } else { sceneTextEl.innerText=q[idx].clue; } }
+      else { renderScene(onLose); }
+    };
+    choicesEl.appendChild(b);
+  });
+}
+
+/* Boss sequence with interpretative rules */
+function startBossSequence(queue, onWin, onLose){
+  // store a remembered starting side for final attack
+  let startSide = "right"; // visual hint; you can randomize if you add UI
+  let idx=0;
+  choicesEl.innerHTML = "";
+  sceneTextEl.innerText = queue[idx].clue;
+  const opts = ["left","right","back","ahead"];
+  opts.forEach(o=>{
+    const b=document.createElement('button'); b.className="btn"; b.innerText="Dodge "+o;
+    b.onclick = ()=>{
+      const cur = queue[idx];
+      let correct=false;
+      if(cur.rule === "shadow"){
+        // interpretative: we assume shadow on 'right' as example -> correct is opposite
+        // In a real game you would show a visual shadow. Here we define: shadow on RIGHT -> dodge LEFT
+        const shadowSide = "right"; // fixed example
+        correct = (o !== shadowSide); // dodge opposite
+      } else if(cur.rule === "rememberStart"){
+        // final: opposite to starting position (startSide)
+        correct = (o !== startSide);
+      } else if(cur.correct){
+        correct = (o === cur.correct);
+      }
+      if(correct){
+        idx++;
+        if(idx>=queue.length){
+          renderScene(onWin);
+        } else {
+          sceneTextEl.innerText = queue[idx].clue;
+        }
+      } else {
+        renderScene(onLose);
+      }
+    };
+    choicesEl.appendChild(b);
+  });
+}
+
+/* Start */
+document.getElementById('startBtn').onclick = ()=>goTo('forest1');
+renderScene('start');
+</script>
+</body>
+</html>
